@@ -19,7 +19,7 @@ DEMO = [
     {"id": "D001", "title": "下課一起吃飯", "category": "美食", "date": "2099-12-20", "time": "18:30", "place": "台中車站附近", "address": "台中市示範地址", "lat": 24.1368, "lng": 120.6850, "capacity": 5, "joined": 1, "host": "小安"},
     {"id": "D002", "title": "週末桌遊團", "category": "桌遊", "date": "2099-12-21", "time": "14:00", "place": "草悟道附近", "address": "台中市示範地址", "lat": 24.1500, "lng": 120.6630, "capacity": 6, "joined": 1, "host": "阿哲"},
 ]
-MAP_START = [24.1368, 120.6850]
+MAP_START = [24.2260, 120.5770]
 
 
 def secret(name):
@@ -30,6 +30,7 @@ def secret(name):
 
 
 URL, TOKEN = secret("GAS_WEB_APP_URL"), secret("GAS_API_TOKEN")
+
 if "demo_events" not in st.session_state:
     st.session_state.demo_events = [dict(item) for item in DEMO]
 if "demo_joins" not in st.session_state:
@@ -88,8 +89,8 @@ def show_flash_message():
         st.success(message)
 
 
-st.title("📍 附近揪團")
-st.caption("第二階段：瀏覽器定位、OpenStreetMap 點選、直線距離；未使用 Google Maps API Key。")
+st.title("🎓 Campus GO｜校園揪團平台")
+st.caption("找到同好，一起探索精彩校園生活！")
 st.info("GAS 試算表雲端資料" if URL else "示範資料模式（只存在目前程式執行記憶體）")
 show_flash_message()
 with st.sidebar:
@@ -117,6 +118,19 @@ with st.sidebar:
 left, right = st.columns([1.4, 1])
 with left:
     st.header("活動清單")
+
+    keyword = st.text_input(
+        "🔍 搜尋活動",
+        placeholder="輸入活動名稱或地標關鍵字",
+        key="activity_keyword"
+    )
+
+    hide_full = st.checkbox(
+        "隱藏已額滿活動",
+        value=False,
+        key="hide_full_activities"
+    )
+
     try:
         events = get_events()
     except Exception as exc:
@@ -124,6 +138,22 @@ with left:
         events = []
     shown = []
     for item in events:
+
+    # 關鍵字搜尋：比對活動名稱和地標
+        search_text = (
+        str(item.get("title") or "") + " " +
+        str(item.get("place") or "")
+        ).lower()
+
+        if keyword.strip().lower() not in search_text:
+            continue
+    # 隱藏已額滿的活動
+        if hide_full:
+            joined = int(item.get("joined") or 0)
+            capacity = int(item.get("capacity") or 0)
+
+            if capacity > 0 and joined >= capacity:
+                continue
         lat, lng = item.get("lat"), item.get("lng")
         try:
             item["distance"] = distance_km(origin_lat, origin_lng, float(lat), float(lng)) if origin_lat is not None and origin_lng is not None and lat is not None and lng is not None else None
@@ -188,18 +218,24 @@ with right:
         selected = [float(st.session_state.pick_lat), float(st.session_state.pick_lng)]
         folium.Marker(selected, tooltip="目前選取的活動位置").add_to(map_obj)
     map_key = f"place_picker_{st.session_state.map_key_id}"
-    result = st_folium(map_obj, height=330, width=None, key=map_key, returned_objects=["last_clicked", "bounds", "zoom"])
+    result = st_folium(
+        map_obj,
+        height=330,
+        width=None,
+        key=map_key,
+        returned_objects=["last_clicked", "center", "zoom"]
+    )
     if result:
-        bounds = result.get("bounds") or {}
-        southwest, northeast = bounds.get("_southWest"), bounds.get("_northEast")
-        if southwest and northeast:
+        center = result.get("center")
+        if center and center.get("lat") is not None and center.get("lng") is not None:
             try:
                 st.session_state.map_center = [
-                    (float(southwest["lat"]) + float(northeast["lat"])) / 2,
-                    (float(southwest["lng"]) + float(northeast["lng"])) / 2,
+                    float(center["lat"]),
+                    float(center["lng"])
                 ]
             except (KeyError, TypeError, ValueError):
                 pass
+
         zoom = result.get("zoom")
         if isinstance(zoom, (int, float)):
             st.session_state.map_zoom = int(zoom)
@@ -210,14 +246,14 @@ with right:
                 st.session_state.handled_click = new_click
                 st.session_state.pick_lat, st.session_state.pick_lng = new_click
                 st.session_state.picked = True
-                st.rerun()
+
     if st.session_state.picked:
         st.caption(f"已選位置：{st.session_state.pick_lat:.5f}, {st.session_state.pick_lng:.5f}")
     else:
         st.warning("尚未選擇地點。請先在地圖上點選位置，再建立活動。")
     with st.form("create_event"):
         title = st.text_input("活動名稱")
-        category = st.selectbox("類別", ["美食", "桌遊", "運動", "其他"])
+        category = st.selectbox("類別", ["讀書／專題討論", "運動約戰", "共乘揪團", "二手物交換"])
         event_date = st.date_input("日期", value=date.today())
         event_time = st.time_input("時間", value=time(18, 0))
         place = st.text_input("地標/店家名稱", key="place")
